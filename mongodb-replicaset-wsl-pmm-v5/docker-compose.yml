@@ -1,0 +1,112 @@
+# MongoDB Replica Set rs0 (3 nós) + Percona PMM 3
+# pmm-client: setup oficial via variáveis PMM_AGENT_* (sem sleep infinity)
+
+services:
+  mongo1:
+    image: mongo:7
+    container_name: mongo-rs-1
+    hostname: mongo1
+    command: ["mongod", "--config", "/etc/mongod.conf"]
+    ports:
+      - "27017:27017"
+    volumes:
+      - ./config/mongod.conf:/etc/mongod.conf:ro
+      - mongo1-data:/data/db
+    networks:
+      - mongo-rs-net
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  mongo2:
+    image: mongo:7
+    container_name: mongo-rs-2
+    hostname: mongo2
+    command: ["mongod", "--config", "/etc/mongod.conf"]
+    ports:
+      - "27018:27017"
+    volumes:
+      - ./config/mongod.conf:/etc/mongod.conf:ro
+      - mongo2-data:/data/db
+    networks:
+      - mongo-rs-net
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  mongo3:
+    image: mongo:7
+    container_name: mongo-rs-3
+    hostname: mongo3
+    command: ["mongod", "--config", "/etc/mongod.conf"]
+    ports:
+      - "27019:27017"
+    volumes:
+      - ./config/mongod.conf:/etc/mongod.conf:ro
+      - mongo3-data:/data/db
+    networks:
+      - mongo-rs-net
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  pmm-server:
+    image: percona/pmm-server:3
+    container_name: pmm-server
+    platform: linux/amd64
+    ports:
+      - "8080:80"
+      - "8443:8443"
+    networks:
+      - mongo-rs-net
+    volumes:
+      - pmm-server-data:/srv
+    healthcheck:
+      test: ["CMD-SHELL", "curl -k -fsS https://127.0.0.1:8443/ >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 15s
+      retries: 12
+      start_period: 120s
+    restart: unless-stopped
+
+  pmm-client:
+    image: percona/pmm-client:3
+    container_name: pmm-client
+    platform: linux/amd64
+    depends_on:
+      pmm-server:
+        condition: service_healthy
+    environment:
+      PMM_AGENT_SERVER_ADDRESS: pmm-server:8443
+      PMM_AGENT_SERVER_USERNAME: ${PMM_ADMIN_USER:-admin}
+      PMM_AGENT_SERVER_PASSWORD: ${PMM_ADMIN_PASSWORD:-admin}
+      PMM_AGENT_SERVER_INSECURE_TLS: "1"
+      PMM_AGENT_CONFIG_FILE: config/pmm-agent.yaml
+      PMM_AGENT_SETUP: "1"
+      PMM_AGENT_SETUP_FORCE: "1"
+      PMM_AGENT_SETUP_NODE_NAME: ${PMM_NODE_NAME:-pmm-client-rs0}
+    volumes:
+      - pmm-client-data:/srv
+    networks:
+      - mongo-rs-net
+    restart: unless-stopped
+
+networks:
+  mongo-rs-net:
+    driver: bridge
+
+volumes:
+  mongo1-data:
+  mongo2-data:
+  mongo3-data:
+  pmm-server-data:
+  pmm-client-data:
